@@ -35,6 +35,16 @@
         <datalist id="providerList"></datalist>
       </label>
 
+      <div class="picker-block">
+        <div class="picker-row">
+          <select id="nearbyPicker" disabled>
+            <option value="">No chargers loaded yet</option>
+          </select>
+          <button type="button" id="loadNearbyPickerBtn" class="ghost small">📍 Find nearby</button>
+        </div>
+        <p class="muted small">Picking one fills provider &amp; location above. Cost shown is from your own history when we recognise the network; status is Open Charge Map's listed operational status, not live stall availability.</p>
+      </div>
+
       <label>Location <span class="opt">(optional)</span>
         <input type="text" id="f-location" placeholder="e.g. Membury services">
       </label>

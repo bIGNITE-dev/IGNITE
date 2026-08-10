@@ -278,7 +278,55 @@
     return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
 
-  // ---------- nearby ----------
+  // ---------- open charge map (shared) ----------
+  const OCM_KEY_URL = "https://map.openchargemap.io/";
+
+  function fetchOcmPois(lat, lon, distance) {
+    if (!settings.ocmKey) return Promise.reject(new Error("no-key"));
+    const unit = settings.metric ? "KM" : "Miles";
+    const params = new URLSearchParams({
+      output: "json",
+      latitude: lat,
+      longitude: lon,
+      distance,
+      distanceunit: unit,
+      maxresults: "40",
+      compact: "true",
+      verbose: "false",
+      key: settings.ocmKey
+    });
+    return fetch("https://api.openchargemap.io/v3/poi/?" + params.toString(), {
+      headers: { "X-API-Key": settings.ocmKey }
+    }).then(r => {
+      if (r.status === 401 || r.status === 403) {
+        throw new Error("Your Open Charge Map API key was rejected. Check it in Settings ⚙.");
+      }
+      if (!r.ok) throw new Error("Server responded " + r.status);
+      return r.json();
+    });
+  }
+
+  function enrichPoi(poi) {
+    const addr = poi.AddressInfo || {};
+    const operator = (poi.OperatorInfo && poi.OperatorInfo.Title) || "";
+    const rate = bestMatchingRate(operator);
+    const connections = (poi.Connections || []).map(c => c.ConnectionType && c.ConnectionType.Title).filter(Boolean);
+    const statuses = new Set((poi.Connections || []).map(c => c.StatusType && c.StatusType.Title).filter(Boolean));
+    const status = statuses.size ? [...statuses].join(", ") : ((poi.StatusType && poi.StatusType.Title) || null);
+    return {
+      title: addr.Title || "Charging station",
+      operator,
+      distance: addr.Distance,
+      lat: addr.Latitude,
+      lon: addr.Longitude,
+      connections: [...new Set(connections)],
+      rate,
+      status,
+      usageCost: poi.UsageCost || null
+    };
+  }
+
+  // ---------- nearby tab ----------
   const findNearbyBtn = document.getElementById("findNearbyBtn");
   const nearbyStatus = document.getElementById("nearbyStatus");
   const nearbyList = document.getElementById("nearbyList");
@@ -289,6 +337,10 @@
 
   function findNearby() {
     nearbyList.innerHTML = "";
+    if (!settings.ocmKey) {
+      nearbyStatus.innerHTML = `Open Charge Map now requires a free API key.<br>Get one at <a href="${OCM_KEY_URL}" target="_blank" rel="noopener">${OCM_KEY_URL}</a> (sign up → Profile → API Key), then paste it into Settings ⚙ → "Open Charge Map API key".`;
+      return;
+    }
     nearbyStatus.innerHTML = '<div class="spinner"></div>Getting your location…';
     if (!navigator.geolocation) {
       nearbyStatus.textContent = "Geolocation isn't available on this device/browser.";
@@ -303,38 +355,9 @@
     );
   }
 
-  const OCM_KEY_URL = "https://map.openchargemap.io/";
-
   function fetchChargers(lat, lon) {
-    if (!settings.ocmKey) {
-      nearbyStatus.innerHTML = `Open Charge Map now requires a free API key.<br>Get one at <a href="${OCM_KEY_URL}" target="_blank" rel="noopener">${OCM_KEY_URL}</a> (sign up → Profile → API Key), then paste it into Settings ⚙ → "Open Charge Map API key".`;
-      return;
-    }
     nearbyStatus.innerHTML = '<div class="spinner"></div>Searching for chargers…';
-    const distance = radiusSelect.value;
-    const unit = settings.metric ? "KM" : "Miles";
-    const params = new URLSearchParams({
-      output: "json",
-      latitude: lat,
-      longitude: lon,
-      distance,
-      distanceunit: unit,
-      maxresults: "40",
-      compact: "true",
-      verbose: "false",
-      key: settings.ocmKey
-    });
-
-    fetch("https://api.openchargemap.io/v3/poi/?" + params.toString(), {
-      headers: { "X-API-Key": settings.ocmKey }
-    })
-      .then(r => {
-        if (r.status === 401 || r.status === 403) {
-          throw new Error("Your Open Charge Map API key was rejected. Check it in Settings ⚙.");
-        }
-        if (!r.ok) throw new Error("Server responded " + r.status);
-        return r.json();
-      })
+    fetchOcmPois(lat, lon, radiusSelect.value)
       .then(data => renderNearby(data))
       .catch(err => {
         nearbyStatus.textContent = "Couldn't reach Open Charge Map: " + err.message;
@@ -349,21 +372,7 @@
     }
 
     const unit = settings.metric ? "km" : "mi";
-    const enriched = pois.map(poi => {
-      const addr = poi.AddressInfo || {};
-      const operator = (poi.OperatorInfo && poi.OperatorInfo.Title) || "";
-      const rate = bestMatchingRate(operator);
-      const connections = (poi.Connections || []).map(c => c.ConnectionType && c.ConnectionType.Title).filter(Boolean);
-      return {
-        title: addr.Title || "Charging station",
-        operator,
-        distance: addr.Distance,
-        lat: addr.Latitude,
-        lon: addr.Longitude,
-        connections: [...new Set(connections)],
-        rate
-      };
-    });
+    const enriched = pois.map(enrichPoi);
 
     enriched.sort((a, b) => {
       if (a.rate != null && b.rate != null) return a.rate - b.rate;
@@ -376,6 +385,9 @@
 
     nearbyList.innerHTML = enriched.map(c => {
       const mapsUrl = (c.lat && c.lon) ? `https://www.google.com/maps/search/?api=1&query=${c.lat},${c.lon}` : null;
+      const costLine = c.rate != null
+        ? "≈ " + fmtRate(c.rate) + " (from your history)"
+        : (c.usageCost ? escapeHtml(c.usageCost) : "No cost data yet");
       return `
         <div class="charger">
           <div class="charger-top">
@@ -385,10 +397,11 @@
             </div>
             ${c.distance != null ? `<div class="charger-dist">${c.distance.toFixed(1)} ${unit}</div>` : ""}
           </div>
-          <div class="charger-cost ${c.rate == null ? "unknown" : ""}">
-            ${c.rate != null ? "≈ " + fmtRate(c.rate) + " (from your history)" : "No cost data yet"}
+          <div class="charger-cost ${c.rate == null ? "unknown" : ""}">${costLine}</div>
+          <div class="badges">
+            ${c.status ? `<span class="badge status">${escapeHtml(c.status)}</span>` : ""}
+            ${c.connections.map(t => `<span class="badge">${escapeHtml(t)}</span>`).join("")}
           </div>
-          ${c.connections.length ? `<div class="badges">${c.connections.map(t => `<span class="badge">${escapeHtml(t)}</span>`).join("")}</div>` : ""}
           <div class="charger-actions">
             ${mapsUrl ? `<a href="${mapsUrl}" target="_blank" rel="noopener">Open in Maps</a>` : ""}
             <button data-provider="${escapeHtml(c.operator || c.title)}" data-location="${escapeHtml(c.title)}">Log a charge here</button>
@@ -405,6 +418,74 @@
         showView("log");
       });
     });
+  }
+
+  // ---------- log-tab nearby picker ----------
+  const nearbyPicker = document.getElementById("nearbyPicker");
+  const loadNearbyPickerBtn = document.getElementById("loadNearbyPickerBtn");
+  let pickerCache = [];
+
+  loadNearbyPickerBtn.addEventListener("click", loadNearbyPicker);
+
+  nearbyPicker.addEventListener("change", () => {
+    const c = pickerCache[nearbyPicker.value];
+    if (c) {
+      fProvider.value = c.operator || c.title;
+      fLocation.value = c.title;
+    }
+  });
+
+  function setPickerBtnState(text, disabled) {
+    loadNearbyPickerBtn.textContent = text;
+    loadNearbyPickerBtn.disabled = disabled;
+  }
+
+  function loadNearbyPicker() {
+    if (!settings.ocmKey) {
+      toast("Add a free Open Charge Map API key in Settings ⚙ first");
+      return;
+    }
+    if (!navigator.geolocation) {
+      toast("Geolocation isn't available on this device/browser");
+      return;
+    }
+    setPickerBtnState("Locating…", true);
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        setPickerBtnState("Searching…", true);
+        fetchOcmPois(pos.coords.latitude, pos.coords.longitude, settings.metric ? 3 : 2)
+          .then(pois => {
+            pickerCache = pois.map(enrichPoi).sort((a, b) => (a.distance ?? 999) - (b.distance ?? 999));
+            populatePickerOptions();
+          })
+          .catch(err => toast(err.message))
+          .finally(() => setPickerBtnState("📍 Find nearby", false));
+      },
+      err => {
+        toast("Couldn't get location: " + err.message);
+        setPickerBtnState("📍 Find nearby", false);
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
+    );
+  }
+
+  function populatePickerOptions() {
+    if (pickerCache.length === 0) {
+      nearbyPicker.innerHTML = '<option value="">No chargers found nearby</option>';
+      nearbyPicker.disabled = true;
+      return;
+    }
+    const unit = settings.metric ? "km" : "mi";
+    nearbyPicker.innerHTML = '<option value="">Select a nearby charger…</option>' + pickerCache.map((c, i) => {
+      const bits = [];
+      if (c.connections.length) bits.push(c.connections.join("/"));
+      bits.push(c.status || "status unknown");
+      bits.push(c.rate != null ? fmtRate(c.rate) : (c.usageCost || "cost unknown"));
+      if (c.distance != null) bits.push(c.distance.toFixed(1) + " " + unit);
+      const name = c.operator && c.operator !== c.title ? `${c.title} (${c.operator})` : c.title;
+      return `<option value="${i}">${escapeHtml(name)} — ${escapeHtml(bits.join(" · "))}</option>`;
+    }).join("");
+    nearbyPicker.disabled = false;
   }
 
   // ---------- settings ----------
