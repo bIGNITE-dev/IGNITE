@@ -397,6 +397,7 @@ button {
   display: flex;
   align-items: flex-end;
 }
+.drawer[hidden] { display: none; }
 
 .drawer-panel {
   background: var(--surface);
