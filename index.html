@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<title>EV Charge Tracker</title>
+<meta name="theme-color" content="#0f9d58">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="EV Charge">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <h1 id="pageTitle">Log a charge</h1>
+  <button id="settingsBtn" class="icon-btn" aria-label="Settings" title="Settings">⚙</button>
+</header>
+
+<main id="app">
+
+  <!-- LOG TAB -->
+  <section id="view-log" class="view">
+    <form id="chargeForm" autocomplete="off">
+      <label>Date &amp; time
+        <input type="datetime-local" id="f-date" required>
+      </label>
+
+      <label>Provider / network
+        <input type="text" id="f-provider" list="providerList" placeholder="e.g. Tesla Supercharger, Home, Ionity" required>
+        <datalist id="providerList"></datalist>
+      </label>
+
+      <label>Location <span class="opt">(optional)</span>
+        <input type="text" id="f-location" placeholder="e.g. Membury services">
+      </label>
+
+      <div class="row">
+        <label>Energy added (kWh)
+          <input type="number" id="f-kwh" min="0" step="0.01" required>
+        </label>
+        <label>Total cost (<span id="currLabel1">$</span>)
+          <input type="number" id="f-cost" min="0" step="0.01" required>
+        </label>
+      </div>
+
+      <p class="rate-preview" id="ratePreview"></p>
+
+      <label>Notes <span class="opt">(optional)</span>
+        <textarea id="f-notes" rows="2" placeholder="Anything worth remembering"></textarea>
+      </label>
+
+      <input type="hidden" id="f-id">
+      <div class="form-actions">
+        <button type="submit" id="saveBtn" class="primary">Save charge</button>
+        <button type="button" id="cancelEditBtn" class="ghost" hidden>Cancel edit</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- HISTORY TAB -->
+  <section id="view-history" class="view" hidden>
+    <div id="summaryCards" class="summary-cards"></div>
+
+    <h2 class="section-title">Cheapest providers</h2>
+    <div id="providerTable" class="provider-table"></div>
+
+    <h2 class="section-title">All charges</h2>
+    <div id="entryList" class="entry-list"></div>
+  </section>
+
+  <!-- NEARBY TAB -->
+  <section id="view-nearby" class="view" hidden>
+    <div class="nearby-controls">
+      <button id="findNearbyBtn" class="primary">Find chargers near me</button>
+      <div class="nearby-options">
+        <label class="inline">Radius
+          <select id="radiusSelect">
+            <option value="5">5</option>
+            <option value="10" selected>10</option>
+            <option value="20">20</option>
+            <option value="50">50</option>
+          </select>
+          <span id="radiusUnitLabel">mi</span>
+        </label>
+      </div>
+    </div>
+    <p id="nearbyStatus" class="muted"></p>
+    <div id="nearbyList" class="nearby-list"></div>
+  </section>
+
+</main>
+
+<nav class="tabbar">
+  <button class="tab-btn active" data-view="log">
+    <span class="tab-icon">⚡</span><span>Log</span>
+  </button>
+  <button class="tab-btn" data-view="history">
+    <span class="tab-icon">📊</span><span>History</span>
+  </button>
+  <button class="tab-btn" data-view="nearby">
+    <span class="tab-icon">📍</span><span>Nearby</span>
+  </button>
+</nav>
+
+<!-- SETTINGS DRAWER -->
+<div id="settingsDrawer" class="drawer" hidden>
+  <div class="drawer-panel">
+    <div class="drawer-header">
+      <h2>Settings</h2>
+      <button id="closeSettingsBtn" class="icon-btn" aria-label="Close">✕</button>
+    </div>
+    <label>Currency symbol
+      <input type="text" id="s-currency" maxlength="3" placeholder="$">
+    </label>
+    <label class="inline-toggle">
+      <input type="checkbox" id="s-units">
+      Use kilometres / metric (instead of miles)
+    </label>
+    <label>Open Charge Map API key <span class="opt">(required for Nearby)</span>
+      <input type="text" id="s-ocmkey" placeholder="Paste your free API key">
+    </label>
+    <p class="muted small">Get a free key at <a href="https://map.openchargemap.io/" target="_blank" rel="noopener">map.openchargemap.io</a> — sign up, then go to Profile → API Key.</p>
+    <button id="saveSettingsBtn" class="primary">Save settings</button>
+    <hr>
+    <button id="exportBtn" class="ghost">Export data (JSON)</button>
+    <button id="clearDataBtn" class="danger">Delete all data</button>
+    <p class="muted small">Everything is stored only on this device. Nothing is uploaded anywhere except when searching for nearby chargers (your GPS coordinates are sent to Open Charge Map).</p>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>
